@@ -68,17 +68,6 @@ def compute_jacobians_numeric(v, p, charge=1.0, eps=1e-6):
     return q_base, D, E
 
 
-def robust_inv(matrix, rcond=1e-12):
-    """Safely invert a matrix with pseudo-inverse fallback if singular/ill-conditioned."""
-    try:
-        return np.linalg.inv(matrix)
-    except np.linalg.LinAlgError:
-        print(
-            "Singular matrix encountered during inversion, switching to pseudo-inverse."
-        )
-        return np.linalg.pinv(matrix, rcond=rcond)
-
-
 def billoir_vertex_fit(
     track_params, cov_matrices, v_init, max_iter=30, tol=1e-5, max_step_v=100.0
 ):
@@ -88,7 +77,7 @@ def billoir_vertex_fit(
     for q_raw, cov_raw in zip(track_params, cov_matrices):
         q = np.asarray(q_raw, dtype=float)
         cov = np.asarray(cov_raw, dtype=float)
-        V_inv = np.diag(1.0 / cov) if cov.ndim == 1 else robust_inv(cov)
+        V_inv = np.diag(1.0 / cov) if cov.ndim == 1 else np.linalg.inv(cov)
 
         parsed_q.append(q)
         parsed_V_inv.append(V_inv)
@@ -109,14 +98,14 @@ def billoir_vertex_fit(
             delta_q[3] = wrap_angle(delta_q[3])
 
             E_T_V_inv = E.T @ V_inv
-            W_p = robust_inv(E_T_V_inv @ E)
+            W_p = np.linalg.inv(E_T_V_inv @ E)
             G = V_inv - (V_inv @ E @ W_p @ E_T_V_inv)
 
             A += D.T @ G @ D
             B += D.T @ G @ delta_q
             track_steps.append((D, E_T_V_inv, W_p, delta_q))
 
-        v_cov = robust_inv(A)
+        v_cov = np.linalg.inv(A)
         delta_v = v_cov @ B
 
         # Damping: limit vertex step to prevent overshoots on displaced secondary vertices
