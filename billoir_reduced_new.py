@@ -68,16 +68,14 @@ def compute_jacobians_numeric(v, p, charge=1.0, eps=1e-6):
     return q_base, D, E
 
 
-def billoir_vertex_fit(
-    track_params, cov_matrices, v_init, max_iter=30, tol=1e-5, max_step_v=100.0
-):
+def billoir_vertex_fit(track_params, cov_matrices, v_init, max_iter=30, tol=1e-5):
     v = np.array(v_init, dtype=float)
     parsed_q, parsed_V_inv, charges, track_p = [], [], [], []
 
     for q_raw, cov_raw in zip(track_params, cov_matrices):
         q = np.asarray(q_raw, dtype=float)
         cov = np.asarray(cov_raw, dtype=float)
-        V_inv = np.diag(1.0 / cov) if cov.ndim == 1 else np.linalg.inv(cov)
+        V_inv = np.diag(1.0 / cov) if cov.ndim == 1 else np.linalg.pinv(cov)
 
         parsed_q.append(q)
         parsed_V_inv.append(V_inv)
@@ -98,35 +96,21 @@ def billoir_vertex_fit(
             delta_q[3] = wrap_angle(delta_q[3])
 
             E_T_V_inv = E.T @ V_inv
-            W_p = np.linalg.inv(E_T_V_inv @ E)
+            W_p = np.linalg.pinv(E_T_V_inv @ E)
             G = V_inv - (V_inv @ E @ W_p @ E_T_V_inv)
 
             A += D.T @ G @ D
             B += D.T @ G @ delta_q
             track_steps.append((D, E_T_V_inv, W_p, delta_q))
 
-        v_cov = np.linalg.inv(A)
+        v_cov = np.linalg.pinv(A)
         delta_v = v_cov @ B
-
-        # Damping: limit vertex step to prevent overshoots on displaced secondary vertices
-        step_norm = np.linalg.norm(delta_v)
-        if step_norm > max_step_v:
-            delta_v = delta_v * (max_step_v / step_norm)
-
         v += delta_v
 
         for i, (D, E_T_V_inv, W_p, delta_q) in enumerate(track_steps):
             res = delta_q - D @ delta_v
             res[3] = wrap_angle(res[3])
-            delta_p = W_p @ (E_T_V_inv @ res)
-
-            # Damp momentum updates relative to magnitude
-            dp_norm = np.linalg.norm(delta_p)
-            p_norm = np.linalg.norm(track_p[i])
-            if dp_norm > 2.0 * p_norm and p_norm > 1e-3:
-                delta_p = delta_p * (2.0 * p_norm / dp_norm)
-
-            track_p[i] += delta_p
+            track_p[i] += W_p @ (E_T_V_inv @ res)
 
         if np.linalg.norm(delta_v) < tol:
             break
